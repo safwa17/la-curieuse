@@ -405,6 +405,7 @@ try{const s=JSON.parse(localStorage.getItem('tlse-sorties-v2')||'null');if(s)st=
 try{favs=new Set(JSON.parse(localStorage.getItem('tlse-favs')||'[]'))}catch(e){}
 const save=()=>{try{localStorage.setItem('tlse-sorties-v2',JSON.stringify(st))}catch(e){}};
 const saveFavs=()=>{try{localStorage.setItem('tlse-favs',JSON.stringify([...favs]))}catch(e){}};
+const aVenir=id=>{const e=ID[id];return !!e&&((e.s||[]).some(x=>x[0]>=TODAY)||(e.kind==='expo'&&(e.to||'')>=TODAY))};
 function readHash(){const h=decodeURIComponent(location.hash.slice(1));sel=null;focusKey=null;
   if(h.startsWith('selection='))sel=h.slice(10).split(',').filter(Boolean);else if(h.startsWith('sortie='))focusKey=h.slice(7)}
 readHash();
@@ -505,7 +506,7 @@ function render(){
   for(const[id,k]of[['fWhen','when'],['fTheme','th'],['fBudget','bud'],['fResa','resa'],['fFmt','fmt']])
     $(id).querySelectorAll('.chip').forEach(b=>b.setAttribute('aria-pressed',String(Array.isArray(st[k])?st[k].includes(b.dataset.v):st[k]===b.dataset.v)));
   $('quick').querySelectorAll('[data-q]').forEach(b=>{const q=b.dataset.q;b.setAttribute('aria-pressed',String(q==='free'?st.bud==='0':q==='fav'?st.fav:st.when===q))});
-  $('favN').textContent='Mes favoris'+(favs.size?' ('+[...favs].filter(id=>ID[id]).length+')':'');
+  {const n=[...favs].filter(aVenir).length;$('favN').textContent='Mes favoris'+(n?' ('+n+')':'')}
   $('fUnknown').checked=st.unk;$('fFull').checked=st.full;$('fNew').checked=st.nw;$('fFrom').value=st.from;$('fTo').value=st.to;
   if($('fQ').value!==st.q)$('fQ').value=st.q;
   const n=(st.when!=='all')+st.th.length+(st.bud!=='20')+(st.fmt!=='all')+(st.resa!=='all')+st.full+(!st.unk)+st.nw+!!st.from+!!st.to;
@@ -550,7 +551,7 @@ on('fUnknown','change',t=>st.unk=t.checked);on('fFull','change',t=>st.full=t.che
 on('fFrom','change',t=>st.from=t.value);on('fTo','change',t=>st.to=t.value);on('fQ','input',t=>st.q=t.value);
 $('reset').addEventListener('click',()=>{st={...DEF};page=0;render()});
 $('fToggle').addEventListener('click',()=>{const o=$('fPanel').hidden;$('fPanel').hidden=!o;$('fToggle').setAttribute('aria-expanded',String(o))});
-$('shareFav').addEventListener('click',()=>{const ids=[...favs].filter(id=>ID[id]&&((ID[id].s||[]).some(s=>s[0]>=TODAY)||(ID[id].to||'')>=TODAY));
+$('shareFav').addEventListener('click',()=>{const ids=[...favs].filter(aVenir);
   if(!ids.length){toast('Ajoutez d’abord des sorties à vos favoris');return}
   shareOrCopy({title:'Ma sélection de sorties à Toulouse',text:'Ma sélection de sorties à Toulouse',url:baseUrl()+'#selection='+ids.join(',')},'Lien de votre sélection copié')});
 $('list').addEventListener('click',ev=>{
@@ -609,6 +610,7 @@ const BUTTONDOWN_USER='LaCurieuse';
 Promise.all([fetch('events.json',{cache:'no-cache'}).then(r=>r.json()),fetch('meta.json',{cache:'no-cache'}).then(r=>r.json()).catch(()=>({}))])
 .then(([ev,meta])=>{
   E=Array.isArray(ev)?ev:[];ID={};E.forEach(e=>ID[e.id]=e);
+  if(E.length){const avant=favs.size;favs=new Set([...favs].filter(aVenir));if(favs.size!==avant)saveFavs()}
   occ=[];E.forEach((e,i)=>(e.s||[]).forEach(([d,a,b])=>occ.push({e,i,d,a,b})));
   occ.sort((x,y)=>(x.d+(x.a||'')).localeCompare(y.d+(y.a||'')));
   const u=meta.updated?new Date(meta.updated):null;
