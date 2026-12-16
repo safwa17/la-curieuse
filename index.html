@@ -405,7 +405,13 @@ try{const s=JSON.parse(localStorage.getItem('tlse-sorties-v2')||'null');if(s)st=
 try{favs=new Set(JSON.parse(localStorage.getItem('tlse-favs')||'[]'))}catch(e){}
 const save=()=>{try{localStorage.setItem('tlse-sorties-v2',JSON.stringify(st))}catch(e){}};
 const saveFavs=()=>{try{localStorage.setItem('tlse-favs',JSON.stringify([...favs]))}catch(e){}};
-const aVenir=id=>{const e=ID[id];return !!e&&((e.s||[]).some(x=>x[0]>=TODAY)||(e.kind==='expo'&&(e.to||'')>=TODAY))};
+/* un favori = une séance précise : "id@AAAA-MM-JJ", ou "id@expo" pour une expo */
+const splitK=k=>{const i=k.lastIndexOf('@');return i<0?[k,null]:[k.slice(0,i),k.slice(i+1)]};
+const aVenir=k=>{const[id,d]=splitK(k),e=ID[id];if(!e||!d)return false;
+  return d==='expo'?e.kind==='expo'&&(e.to||'')>=TODAY:d>=TODAY&&(e.s||[]).some(x=>x[0]===d)};
+const prochaine=id=>{const e=ID[id];if(!e)return null;if(e.kind==='expo')return (e.to||'')>=TODAY?id+'@expo':null;
+  const d=(e.s||[]).map(x=>x[0]).filter(x=>x>=TODAY).sort()[0];return d?id+'@'+d:null};
+const enCle=k=>splitK(k)[1]?k:prochaine(k);
 function readHash(){const h=decodeURIComponent(location.hash.slice(1));sel=null;focusKey=null;
   if(h.startsWith('selection='))sel=h.slice(10).split(',').filter(Boolean);else if(h.startsWith('sortie='))focusKey=h.slice(7)}
 readHash();
@@ -430,14 +436,13 @@ function base(e){
   if(st.fmt==='place'&&e.mode==='online')return false;
   if(st.fmt==='online'&&!e.mode)return false;
   if(st.nw&&!isNew(e))return false;
-  if(st.fav&&!favs.has(e.id))return false;
   if(st.q){const q=st.q.toLowerCase();if(!(e.t+' '+e.v+' '+e.d).toLowerCase().includes(q))return false}
   return true;
 }
 function keep(o){
   const wd=pd(o.d).getDay();
   if(o.d<TODAY)return false;
-  if(sel)return sel.includes(o.e.id)&&o.e.r!=='annule';
+  if(sel)return (sel.includes(o.e.id+'@'+o.d)||sel.includes(o.e.id))&&o.e.r!=='annule';
   if(focusKey&&focusKey===o.e.id+'@'+o.d)return true;
   if(st.from&&o.d<st.from)return false;if(st.to&&o.d>st.to)return false;
   if(st.when==='tonight'&&(o.d!==TODAY||(o.a&&o.a<'17:00')))return false;
@@ -445,6 +450,7 @@ function keep(o){
   if(st.when==='7'&&o.d>add(TODAY,6))return false;
   if(st.when==='wk'&&(wd===0||wd===6||(o.a&&o.a<'17:00')))return false;
   if(st.when==='we'&&!(wd===0||wd===6))return false;
+  if(st.fav&&!favs.has(o.e.id+'@'+o.d))return false;
   return base(o.e);
 }
 const domId=k=>'o-'+k.replace(/[^a-zA-Z0-9_-]/g,'_');
@@ -472,7 +478,7 @@ function actions(o,k){const e=o.e,txt=shareText(o),url=linkOf(k);
   const cal=e.kind==='expo'?'':(()=>{const c=calInfo(o);return `<details class="menu"><summary class="act">Ajouter à l’agenda</summary><div class="pop"><a href="${esc(gcal(c))}" target="_blank" rel="noopener">Google Agenda</a><a href="${esc(ocal(c))}" target="_blank" rel="noopener">Outlook</a><button type="button" data-act="ics">Apple Calendrier / autre (.ics)</button></div></details>`})();
   return `<div class="acts"><details class="menu"><summary class="act">Partager</summary><div class="pop">${navigator.share?'<button type="button" data-act="native">Partager…</button>':''}<button type="button" data-act="copy">Copier le lien</button><a href="https://wa.me/?text=${encodeURIComponent(txt+'\n'+url)}" target="_blank" rel="noopener">WhatsApp</a><a href="mailto:?subject=${encodeURIComponent(e.t)}&body=${encodeURIComponent(txt+'\n'+url)}">E-mail</a></div></details>${cal}</div>`}
 function card(o){
-  const e=o.e,expo=e.kind==='expo',k=e.id+'@'+(expo?'expo':o.d),on=favs.has(e.id);
+  const e=o.e,expo=e.kind==='expo',k=e.id+'@'+(expo?'expo':o.d),on=favs.has(k);
   const oth=expo?[]:[...new Set(e.s.filter(s=>s[0]!==o.d&&s[0]>=TODAY).map(s=>fd(s[0],{day:'numeric',month:'short'})))];
   const same=expo?[]:e.s.filter(s=>s[0]===o.d&&s[1]!==o.a).map(s=>hm(s[1]));
   const flag=e.r==='complet'?'<span class="flag full">Complet</span>':'';const dot=isNew(e)?'<i class="nd" title="Nouveau depuis votre dernière visite" aria-label="Nouveau"></i>':'';
@@ -512,15 +518,15 @@ function render(){
   const n=(st.when!=='all')+st.th.length+(st.bud!=='20')+(st.fmt!=='all')+(st.resa!=='all')+st.full+(!st.unk)+st.nw+!!st.from+!!st.to;
   $('fLabel').innerHTML='Filtres'+(n?` <span class="cnt">${n}</span>`:'');
   const sb=$('selBanner');
-  if(sel){const c=sel.filter(id=>ID[id]).length;sb.hidden=false;sb.innerHTML=`<b>Sélection partagée : ${c} sortie${c>1?'s':''}</b><button type="button" class="chip" id="selAdd">Ajouter à mes favoris</button><button type="button" class="chip" id="selAll">Voir tout l’agenda</button>`;
-    $('selAdd').onclick=()=>{sel.forEach(id=>ID[id]&&favs.add(id));saveFavs();toast('Ajouté à vos favoris');render()};
+  if(sel){const c=sel.map(enCle).filter(k=>k&&aVenir(k)).length;sb.hidden=false;sb.innerHTML=`<b>Sélection partagée : ${c} sortie${c>1?'s':''}</b><button type="button" class="chip" id="selAdd">Ajouter à mes favoris</button><button type="button" class="chip" id="selAll">Voir tout l’agenda</button>`;
+    $('selAdd').onclick=()=>{sel.map(enCle).forEach(k=>k&&aVenir(k)&&favs.add(k));saveFavs();toast('Ajouté à vos favoris');render()};
     $('selAll').onclick=()=>{history.replaceState(null,'',baseUrl());sel=null;page=0;render()}}else sb.hidden=true;
   if(!sel&&!focusKey)save();
   // sorties retenues, groupées par jour puis par semaine
   const seen=new Set(),gr={};
   occ.filter(o=>{if(!keep(o))return false;const k=o.i+'|'+o.d;if(seen.has(k))return false;seen.add(k);return true}).forEach(o=>(gr[o.d]=gr[o.d]||[]).push(o));
   const days=Object.keys(gr),ids=new Set(days.flatMap(d=>gr[d].map(o=>o.i)));
-  const expos=sel?E.filter(e=>e.kind==='expo'&&sel.includes(e.id)):E.filter(e=>e.kind==='expo'&&e.to>=TODAY&&base(e)&&st.resa!=='none'&&['all','7'].includes(st.when)&&(!st.to||e.from<=st.to)&&(!st.from||e.to>=st.from));
+  const expos=sel?E.filter(e=>e.kind==='expo'&&(sel.includes(e.id)||sel.includes(e.id+'@expo'))):E.filter(e=>e.kind==='expo'&&e.to>=TODAY&&base(e)&&(!st.fav||favs.has(e.id+'@expo'))&&st.resa!=='none'&&['all','7'].includes(st.when)&&(!st.to||e.from<=st.to)&&(!st.from||e.to>=st.from));
   const weeks=[];for(const d of days){const w=ws(d);if(!weeks.length||weeks[weeks.length-1].w!==w)weeks.push({w,days:[]});weeks[weeks.length-1].days.push(d)}
   if(focusKey){const d=focusKey.slice(focusKey.lastIndexOf('@')+1),i=weeks.findIndex(x=>x.days.includes(d));if(i>=0)page=i}
   if(page>=weeks.length)page=Math.max(0,weeks.length-1);
@@ -556,7 +562,7 @@ $('shareFav').addEventListener('click',()=>{const ids=[...favs].filter(aVenir);
   shareOrCopy({title:'Ma sélection de sorties à Toulouse',text:'Ma sélection de sorties à Toulouse',url:baseUrl()+'#selection='+ids.join(',')},'Lien de votre sélection copié')});
 $('list').addEventListener('click',ev=>{
   const b=ev.target.closest('[data-act]');if(!b)return;const card=b.closest('.ev');if(!card)return;const k=card.dataset.k,o=occOf(k);if(!o)return;const a=b.dataset.act;
-  if(a==='fav'){const id=o.e.id;favs.has(id)?favs.delete(id):favs.add(id);saveFavs();toast(favs.has(id)?'Ajouté aux favoris':'Retiré des favoris');render();if(favs.has(id))document.querySelector(`[data-k="${CSS.escape(k)}"] .star`)?.classList.add('popped');return}
+  if(a==='fav'){favs.has(k)?favs.delete(k):favs.add(k);saveFavs();toast(favs.has(k)?'Ajouté aux favoris':'Retiré des favoris');render();if(favs.has(k))document.querySelector(`[data-k="${CSS.escape(k)}"] .star`)?.classList.add('popped');return}
   b.closest('details.menu')?.removeAttribute('open');
   if(a==='copy')copy(linkOf(k),'Lien copié');
   else if(a==='native')shareOrCopy({title:o.e.t,text:shareText(o),url:linkOf(k)},'Lien copié');
@@ -610,7 +616,7 @@ const BUTTONDOWN_USER='LaCurieuse';
 Promise.all([fetch('events.json',{cache:'no-cache'}).then(r=>r.json()),fetch('meta.json',{cache:'no-cache'}).then(r=>r.json()).catch(()=>({}))])
 .then(([ev,meta])=>{
   E=Array.isArray(ev)?ev:[];ID={};E.forEach(e=>ID[e.id]=e);
-  if(E.length){const avant=favs.size;favs=new Set([...favs].filter(aVenir));if(favs.size!==avant)saveFavs()}
+  if(E.length){const avant=JSON.stringify([...favs]);favs=new Set([...favs].map(enCle).filter(k=>k&&aVenir(k)));if(JSON.stringify([...favs])!==avant)saveFavs()}
   occ=[];E.forEach((e,i)=>(e.s||[]).forEach(([d,a,b])=>occ.push({e,i,d,a,b})));
   occ.sort((x,y)=>(x.d+(x.a||'')).localeCompare(y.d+(y.a||'')));
   const u=meta.updated?new Date(meta.updated):null;
